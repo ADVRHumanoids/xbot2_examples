@@ -10,7 +10,7 @@ bool JointImpedance::on_initialize()
 
 
     /* Manage control mode */
-    _robot->setControlMode(ControlMode::Idle());
+    _robot->setControlMode(ControlMode::None());
 
     auto control_joints = getParamOrThrow<std::vector<std::string>>("~control_joints");
 

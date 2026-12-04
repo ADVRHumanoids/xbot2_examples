@@ -1,5 +1,7 @@
 #include "gcomp_example.h"
 
+#include <algorithm>
+#include <cmath>
 #include <stdexcept>
 #include <string>
 
@@ -7,6 +9,14 @@ namespace XBot {
 
 bool GCompExample::on_initialize()
 {
+    _ramp_time = getParamOr("~ramp_time", 2.0);
+    if(!std::isfinite(_ramp_time) || _ramp_time < 0.0 ||
+       (_ramp_time > 0.0 && !isPeriodic()))
+    {
+        jerror("~ramp_time must be finite and non-negative, and a positive ramp requires a periodic thread");
+        return false;
+    }
+
     std::vector<std::string> enabled_chains;
     if(!getParam("~enabled_chains", enabled_chains))
     {
@@ -52,12 +62,6 @@ bool GCompExample::on_initialize()
         }
     }
 
-    for (auto& jn : filtered_joints)
-    {
-        jhigh().jinfo("Tutti i giunti: {}", jn);
-    }
-
-
     // Allocate one effort entry per model velocity coordinate during initialization.
     _g.setZero(_robot->getNv());
     _active_joints.reserve(_joints.size());
@@ -66,7 +70,7 @@ bool GCompExample::on_initialize()
 
 void GCompExample::on_start()
 {
-    jhigh().jinfo("GCompExample started");
+    jhigh().jinfo("GCompExample is starting");
     _active_joints.clear();
 
     // acquire resource "SafeEffort" for all joints
@@ -94,17 +98,48 @@ void GCompExample::on_start()
 
         _active_joints.emplace_back(robot_joint, hal_joint);
     }
+
+    if(_active_joints.empty())
+    {
+        jwarn("GCompExample cannot start because no joints acquired SafeEffort");
+        throw std::runtime_error("no joints acquired SafeEffort");
+    }
+
+    _ramp_elapsed = 0.0;
+    _start_scale = 0.0;
+}
+
+void GCompExample::starting()
+{
+    _start_scale = ramp_progress();
+    send_gravity_effort(_start_scale);
+
+    if(_start_scale >= 1.0)
+    {
+        jhigh().jinfo("GCompExample started");
+        start_completed();
+    }
 }
 
 void GCompExample::run()
 {
-    _robot->sense();
-    _robot->computeGravityCompensation(_g);
-    send_effort_reference();
+    send_gravity_effort(1.0);
+}
+
+void GCompExample::on_stop()
+{
+    _ramp_elapsed = 0.0;
 }
 
 void GCompExample::stopping()
 {
+    const double progress = ramp_progress();
+    if(progress < 1.0)
+    {
+        send_gravity_effort((1.0 - progress) * _start_scale);
+        return;
+    }
+
     _g.setZero();
     send_effort_reference();
     _active_joints.clear();
@@ -114,6 +149,26 @@ void GCompExample::stopping()
 void GCompExample::on_safety_triggered()
 {
     // noop
+}
+
+double GCompExample::ramp_progress()
+{
+    if(_ramp_time == 0.0)
+    {
+        return 1.0;
+    }
+
+    const double progress = std::min(_ramp_elapsed / _ramp_time, 1.0);
+    _ramp_elapsed += getPeriodSec();
+    return progress;
+}
+
+void GCompExample::send_gravity_effort(double scale)
+{
+    _robot->sense();
+    _robot->computeGravityCompensation(_g);
+    _g *= scale;
+    send_effort_reference();
 }
 
 void GCompExample::send_effort_reference()

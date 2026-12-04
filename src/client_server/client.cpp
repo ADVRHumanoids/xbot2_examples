@@ -1,5 +1,6 @@
 #include "client.h"
 #include "fmt/chrono.h"
+#include <fmt/ostream.h>
 
 using namespace std::chrono_literals;
 
@@ -45,7 +46,7 @@ void Client::run()
     mat.setRandom();
 
     jhigh().jinfo("calling service with matrix: \n{}\n",
-                  mat);
+                  fmt::streamed(mat));
 
     auto tic = timer_clock::now();
     bool result = false;

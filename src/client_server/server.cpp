@@ -1,5 +1,7 @@
 #include "server.h"
 
+#include <fmt/ostream.h>
+
 bool Server::on_initialize()
 {
     // advertise the service
@@ -31,7 +33,7 @@ bool Server::srv_handler(const Eigen::Matrix6d& req, bool& res)
     res = true;
 
     // success message with high prio
-    jhigh().jok("successfully set gain to \n{}\n", req);
+    jhigh().jok("successfully set gain to \n{}\n", fmt::streamed(req));
 
     return true;
 }
